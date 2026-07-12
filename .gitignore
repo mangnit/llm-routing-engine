@@ -1,0 +1,9 @@
+# virtualenv
+.venv/
+
+# python
+__pycache__/
+*.pyc
+
+# RouterBench dataset cache (~100 MB pickle, re-downloaded by run_phase0.py)
+data/
