@@ -4,6 +4,10 @@
 # python
 __pycache__/
 *.pyc
+.pytest_cache/
+
+# gateway runtime artifacts (regenerated per run)
+results/telemetry.jsonl
 
 # RouterBench dataset cache (~100 MB pickle, re-downloaded by run_phase0.py)
 data/

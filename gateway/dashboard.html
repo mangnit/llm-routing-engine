@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gateway — live cost &amp; latency</title>
+<style>
+  :root {
+    --surface-1: #fcfcfb;
+    --surface-2: #f0efec;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --accent: #2a78d6;
+    --border: #e3e2de;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface-1: #1a1a19;
+      --surface-2: #242423;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --accent: #3987e5;
+      --border: #383835;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: var(--surface-1);
+    color: var(--text-primary);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    padding: 24px;
+    max-width: 1080px;
+    margin: 0 auto;
+  }
+  header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+  h1 { font-size: 18px; font-weight: 600; }
+  .meta { color: var(--text-secondary); font-size: 12px; }
+  .hero { margin: 8px 0 20px; }
+  .hero .label { color: var(--text-secondary); }
+  .hero .value { font-size: 48px; font-weight: 600; color: var(--accent); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+  .tile {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .tile .label { color: var(--text-secondary); font-size: 12px; }
+  .tile .value { font-size: 24px; font-weight: 600; margin-top: 2px; }
+  .tile .sub { color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+  section { margin-top: 28px; }
+  h2 { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; }
+  th.num { text-align: right; }
+  #err { color: var(--text-secondary); margin-top: 12px; display: none; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>LLM routing gateway</h1>
+    <span class="meta" id="meta">connecting…</span>
+  </header>
+
+  <div class="hero">
+    <div class="label">Cost saved by caching (since start)</div>
+    <div class="value" id="hero-saved">–</div>
+  </div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <section>
+    <h2>Latency by route <span class="meta">(last <span id="win">–</span> requests)</span></h2>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr><th>Route</th><th class="num">Requests</th><th class="num">Mean ms</th><th class="num">p50 ms</th><th class="num">p99 ms</th></tr>
+        </thead>
+        <tbody id="routes"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <p id="err">Stats endpoint unreachable — retrying…</p>
+
+<script>
+"use strict";
+
+const fmtInt = n => n >= 10000 ? (n / 1000).toFixed(1) + "K" : String(n);
+const fmtUsd = n => n == null ? "–" : "$" + (n >= 1 ? n.toFixed(2) : n.toFixed(4));
+const fmtPct = n => n == null ? "–" : (100 * n).toFixed(1) + "%";
+const fmtMs = n => n == null ? "–" : n.toFixed(1);
+
+function tile(label, value, sub) {
+  return `<div class="tile"><div class="label">${label}</div><div class="value">${value}</div>` +
+         (sub ? `<div class="sub">${sub}</div>` : "") + `</div>`;
+}
+
+function render(s) {
+  document.getElementById("meta").textContent =
+    `backend: ${s.backend} · semantic entries: ${s.semantic_cache_entries} · updated ${new Date().toLocaleTimeString()}`;
+  document.getElementById("hero-saved").textContent = fmtUsd(s.totals.cost_saved_usd);
+  document.getElementById("win").textContent = s.window.size;
+
+  document.getElementById("tiles").innerHTML = [
+    tile("Requests", fmtInt(s.requests)),
+    tile("Cache hit rate", fmtPct(s.hit_rate.overall),
+         `exact ${fmtPct(s.hit_rate.exact)} · semantic ${fmtPct(s.hit_rate.semantic)}`),
+    tile("Total cost", fmtUsd(s.totals.cost_usd)),
+    tile("Latency p50", fmtMs(s.latency.p50_ms) + " ms", `mean ${fmtMs(s.latency.mean_ms)} ms`),
+    tile("Latency p99", fmtMs(s.latency.p99_ms) + " ms"),
+    tile("TTFT p50", fmtMs(s.ttft.p50_ms) + " ms", `p99 ${fmtMs(s.ttft.p99_ms)} ms`),
+    tile("Tokens", fmtInt(s.totals.prompt_tokens + s.totals.completion_tokens),
+         `${fmtInt(s.totals.prompt_tokens)} in · ${fmtInt(s.totals.completion_tokens)} out`),
+  ].join("");
+
+  const counts = s.route_counts || {};
+  document.getElementById("routes").innerHTML = Object.keys(s.latency_by_route)
+    .map(route => {
+      const l = s.latency_by_route[route];
+      return `<tr><td>${route}</td><td class="num">${counts[route] ?? "–"}</td>` +
+             `<td class="num">${fmtMs(l.mean_ms)}</td><td class="num">${fmtMs(l.p50_ms)}</td>` +
+             `<td class="num">${fmtMs(l.p99_ms)}</td></tr>`;
+    })
+    .join("") || `<tr><td colspan="5" class="meta">no traffic yet</td></tr>`;
+}
+
+async function poll() {
+  try {
+    const res = await fetch("/stats");
+    render(await res.json());
+    document.getElementById("err").style.display = "none";
+  } catch {
+    document.getElementById("err").style.display = "block";
+  }
+}
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>
