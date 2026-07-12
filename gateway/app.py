@@ -22,6 +22,8 @@ from .backends import ModelBackend, ReplayBackend
 from .cache import Embedder, ExactCache, SemanticCache
 from .cache.exact import exact_key
 from .config import GatewayConfig
+from .router import TIER_WEAK, RouterGate
+from .verifier import VerifierGate
 from .schemas import (
     ChatCompletionChunk,
     ChatCompletionRequest,
@@ -35,6 +37,41 @@ from .telemetry import ROUTE_EXACT, ROUTE_SEMANTIC, RequestTrace, TelemetryLogge
 
 _STREAM_CHUNK_CHARS = 64
 _DASHBOARD_FILE = Path(__file__).parent / "dashboard.html"
+
+
+def _build_gates(cfg: GatewayConfig, embedder: Embedder) -> tuple[RouterGate | None, VerifierGate | None]:
+    """Load the Phase 2 gates from artifacts; degrade gracefully to Phase 1.
+
+    α precedence: GATEWAY_ROUTER_ALPHA env > the cascade-calibrated joint α
+    (verifier config, when the cascade is on — the cascade shifts the frontier,
+    so its operating point differs from the router-only one) > router-only α.
+    """
+    if not cfg.router_enabled:
+        print("[gateway] router disabled by config — Phase 1 behavior (cache → backend)")
+        return None, None
+    router_dir = Path(cfg.artifacts_dir) / "router"
+    verifier_dir = Path(cfg.artifacts_dir) / "verifier"
+    if not (router_dir / "weights.npz").exists():
+        print(f"[gateway] WARNING: no router artifacts at {router_dir} — run scripts/train_router.py; "
+              "falling back to Phase 1 behavior")
+        return None, None
+
+    verifier: VerifierGate | None = None
+    alpha = cfg.router_alpha
+    if cfg.cascade_enabled and (verifier_dir / "weights.npz").exists():
+        verifier = VerifierGate.load(verifier_dir, embedder, tau=cfg.verifier_tau)
+        if alpha is None:
+            from routing.learned import load_json_config
+
+            alpha = load_json_config(verifier_dir).get("alpha_cascade_default")
+    elif cfg.cascade_enabled:
+        print(f"[gateway] WARNING: cascade enabled but no verifier artifacts at {verifier_dir} — "
+              "run scripts/train_verifier.py; routing without a cascade")
+
+    router = RouterGate.load(router_dir, alpha=alpha, weak_model=cfg.weak_model, strong_model=cfg.strong_model)
+    print(f"[gateway] router up: α={router.alpha:.4f} weak={router.weak_model} strong={router.strong_model}"
+          + (f" | cascade τ={verifier.tau:.4f}" if verifier else " | cascade off"))
+    return router, verifier
 
 
 def _make_backend(config: GatewayConfig) -> ModelBackend:
@@ -67,6 +104,8 @@ def create_app(config: GatewayConfig | None = None, backend: ModelBackend | None
             namespace=cfg.semantic_namespace,
         )
         app.state.semantic.load()
+        app.state.embedder = embedder
+        app.state.router_gate, app.state.verifier_gate = _build_gates(cfg, embedder)
         app.state.backend = backend or _make_backend(cfg)
         app.state.telemetry = TelemetryLogger(cfg.telemetry_file)
         print(f"[gateway] up: backend={app.state.backend.name} θ={cfg.semantic_threshold} redis={cfg.redis_url}")
@@ -99,15 +138,45 @@ def create_app(config: GatewayConfig | None = None, backend: ModelBackend | None
             trace.route, trace.cache_layer = ROUTE_SEMANTIC, "semantic"
             return _serve_payload(probe.payload, req, trace, state.telemetry, response)
 
-        # [5] Model backend (Phase 2 inserts the router decision here)
-        result = await state.backend.generate(req.model, req.messages)
+        # [3] Predictive router — pick the tier before any generation (spec §2.1)
+        gate: RouterGate | None = state.router_gate
+        target_model = req.model  # advisory once the router is on
+        v_q = None
+        if gate is not None:
+            v_q = await state.embedder.encode(text)
+            tier, prob = gate.decide(v_q)
+            trace.router_prob, trace.router_alpha, trace.router_decision = prob, gate.alpha, tier
+            target_model = gate.weak_model if tier == TIER_WEAK else gate.strong_model
+
+        # [5] Model backend
+        result = await state.backend.generate(target_model, req.messages)
+
+        # [4] Cascade verifier — weak tier only: accept iff g(q, a) ≥ τ, else
+        # escalate to strong (spec §2.2). Replay stubs carry no real answer to
+        # score, so they skip the gate (they are never cached either).
+        verifier: VerifierGate | None = state.verifier_gate
+        if (
+            gate is not None
+            and verifier is not None
+            and trace.router_decision == TIER_WEAK
+            and result.replay_hit is not False
+        ):
+            g = await verifier.score(v_q, result.text)
+            trace.verifier_score, trace.verifier_tau = g, verifier.tau
+            if not verifier.passes(g):
+                trace.escalated = True
+                trace.cost_wasted_usd = result.cost_usd  # weak call already paid for
+                result = await state.backend.generate(gate.strong_model, req.messages)
+
         trace.route = route_model(result.model)
         trace.model_served = result.model
         trace.replay_hit = result.replay_hit
         trace.tokens_estimated = result.tokens_estimated
         trace.prompt_tokens, trace.completion_tokens = result.prompt_tokens, result.completion_tokens
         trace.total_tokens = result.prompt_tokens + result.completion_tokens
-        trace.cost_usd = result.cost_usd
+        # What the request actually cost: the served call plus any discarded
+        # weak call (honest cascade accounting, spec §2.2).
+        trace.cost_usd = result.cost_usd + trace.cost_wasted_usd
 
         payload = {
             "text": result.text,
@@ -169,6 +238,12 @@ def _route_headers(trace: RequestTrace) -> dict[str, str]:
     headers = {"x-gateway-route": trace.route}
     if trace.sim_score is not None:
         headers["x-gateway-sim"] = f"{trace.sim_score:.4f}"
+    if trace.router_prob is not None:
+        headers["x-gateway-router-prob"] = f"{trace.router_prob:.4f}"
+    if trace.verifier_score is not None:
+        headers["x-gateway-verifier-score"] = f"{trace.verifier_score:.4f}"
+    if trace.escalated:
+        headers["x-gateway-escalated"] = "1"
     return headers
 
 

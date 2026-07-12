@@ -1,0 +1,20 @@
+{
+  "embed_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "dim": 384,
+  "kind": "mf-router",
+  "weak_model": "mistralai/mistral-7b-chat",
+  "strong_model": "gpt-4-1106-preview",
+  "alpha_default": 0.475,
+  "quality_retention_target": 0.95,
+  "seed": 42,
+  "rank": 64,
+  "best_epoch": 1,
+  "val_auc": 0.5702056315882239,
+  "test_auc": 0.5715651121226905,
+  "test_acc": 0.5998903809262812,
+  "split": {
+    "train": 26275,
+    "val": 2924,
+    "test": 7298
+  }
+}

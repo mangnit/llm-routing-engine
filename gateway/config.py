@@ -31,6 +31,18 @@ class GatewayConfig:
     default_model_hint: str = "gpt-4"
     exact_namespace: str = "exact"
     semantic_namespace: str = "sem"
+    # Phase 2: predictive router + cascade verifier (spec §2.1 / §2.2).
+    # Router disabled (flag off or artifacts missing) ⇒ exact Phase 1 behavior —
+    # this is the router-on/off ablation switch.
+    router_enabled: bool = True
+    cascade_enabled: bool = True
+    artifacts_dir: str = "artifacts"
+    # None ⇒ use the thresholds calibrated into the artifact config.json files.
+    router_alpha: float | None = None
+    verifier_tau: float | None = None
+    # "" ⇒ use the pair names recorded in the router artifact config.
+    weak_model: str = ""
+    strong_model: str = ""
 
     @classmethod
     def from_env(cls) -> GatewayConfig:
@@ -40,7 +52,12 @@ class GatewayConfig:
             raw = os.environ.get(_ENV_PREFIX + f.name.upper())
             if raw is None:
                 continue
-            overrides[f.name] = float(raw) if f.type == "float" else raw
+            if f.type == "float" or f.type == "float | None":
+                overrides[f.name] = float(raw)
+            elif f.type == "bool":
+                overrides[f.name] = raw.strip().lower() in {"1", "true", "yes", "on"}
+            else:
+                overrides[f.name] = raw
         return cls(**overrides)  # type: ignore[arg-type]
 
     @property

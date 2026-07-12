@@ -54,6 +54,15 @@ class RequestTrace:
     stream: bool = False
     replay_hit: bool | None = None  # False = prompt unknown to RouterBench (stub reply)
     status_code: int = 200
+    # Phase 2: router decision + cascade verifier (None/False when the router
+    # is disabled or the request was served from a cache).
+    router_prob: float | None = None  # P_θ(strong ≻ weak | q)
+    router_alpha: float | None = None
+    router_decision: str | None = None  # "weak" | "strong"
+    verifier_score: float | None = None  # g(q, a) for weak-tier answers
+    verifier_tau: float | None = None
+    escalated: bool = False  # weak answer rejected by g → strong served
+    cost_wasted_usd: float = 0.0  # the discarded weak call's cost (⊂ cost_usd)
     _t0: float = field(default=0.0, repr=False)
 
     @classmethod
@@ -100,6 +109,8 @@ class TelemetryLogger:
             "cost_saved_usd": 0.0,
             "prompt_tokens": 0,
             "completion_tokens": 0,
+            "escalations": 0,
+            "cost_wasted_usd": 0.0,
         }
 
     def record(self, trace: RequestTrace) -> None:
@@ -112,6 +123,8 @@ class TelemetryLogger:
             self._totals["cost_saved_usd"] += trace.cost_saved_usd
             self._totals["prompt_tokens"] += trace.prompt_tokens
             self._totals["completion_tokens"] += trace.completion_tokens
+            self._totals["escalations"] += int(trace.escalated)
+            self._totals["cost_wasted_usd"] += trace.cost_wasted_usd
             if self._path is not None:
                 with self._path.open("a", encoding="utf-8") as f:
                     f.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -152,6 +165,8 @@ class TelemetryLogger:
                 "cost_saved_usd": round(totals["cost_saved_usd"], 6),
                 "prompt_tokens": totals["prompt_tokens"],
                 "completion_tokens": totals["completion_tokens"],
+                "escalations": totals["escalations"],
+                "cost_wasted_usd": round(totals["cost_wasted_usd"], 6),
             },
             "latency": latency_summary([r["total_ms"] for r in rows]),
             "ttft": latency_summary([r["ttft_ms"] for r in rows if r["ttft_ms"] is not None]),

@@ -1,0 +1,20 @@
+{
+  "embed_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "feature_dim": 1536,
+  "kind": "cascade-verifier",
+  "weak_model": "mistralai/mistral-7b-chat",
+  "strong_model": "gpt-4-1106-preview",
+  "tau_default": 0.426704,
+  "alpha_cascade_default": 0.640945,
+  "quality_retention_target": 0.95,
+  "seed": 42,
+  "hidden": 256,
+  "best_epoch": 13,
+  "val_auc": 0.6683678835653967,
+  "test_auc": 0.6664362354037131,
+  "split": {
+    "train": 26275,
+    "val": 2924,
+    "test": 7298
+  }
+}

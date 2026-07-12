@@ -165,6 +165,19 @@ class RoutingDataset:
         return self.cost[:, self.strong_idx]
 
 
+def subset_dataset(ds: RoutingDataset, idx: np.ndarray) -> RoutingDataset:
+    """Row-subset of a dataset (e.g. a held-out split); model axis unchanged."""
+    return RoutingDataset(
+        prompts=[ds.prompts[i] for i in idx],
+        eval_names=ds.eval_names[idx],
+        model_names=ds.model_names,
+        quality=ds.quality[idx],
+        cost=ds.cost[idx],
+        weak_idx=ds.weak_idx,
+        strong_idx=ds.strong_idx,
+    )
+
+
 def build_dataset(
     df: pd.DataFrame,
     models: dict[str, tuple[str, str]],

@@ -32,6 +32,7 @@ def client(tmp_path):
         redis_url=TEST_REDIS_URL,
         semantic_index_path="",  # no persistence in tests
         telemetry_path=str(tmp_path / "telemetry.jsonl"),
+        router_enabled=False,  # these tests pin Phase 1 cache behavior (ablation flag)
     )
     from gateway.app import create_app
 

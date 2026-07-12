@@ -38,6 +38,8 @@ def plot_pareto(
     strong_name: str,
     out_path: Path,
     log_x: bool = False,
+    threshold_label: str = "threshold router (prompt length)",
+    title: str | None = None,
 ) -> None:
     fig, ax = plt.subplots(figsize=(9.5, 6.2))
     fig.patch.set_facecolor(SURFACE)
@@ -67,7 +69,7 @@ def plot_pareto(
         markersize=6,
         markeredgecolor=SURFACE,
         markeredgewidth=1.2,
-        label="threshold router (prompt length)",
+        label=threshold_label,
         zorder=3,
     )
 
@@ -110,7 +112,7 @@ def plot_pareto(
     ax.set_xlabel("cost per query (USD)", color=LABEL)
     ax.set_ylabel("mean quality (RouterBench score)", color=LABEL)
     ax.set_title(
-        f"Phase 0 — RouterBench cost/quality frontier: {weak_name} vs {strong_name}",
+        title or f"Phase 0 — RouterBench cost/quality frontier: {weak_name} vs {strong_name}",
         color=INK, fontsize=12,
     )
     ax.grid(True, color=GRID, linewidth=0.8)
