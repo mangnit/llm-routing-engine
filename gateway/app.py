@@ -152,7 +152,10 @@ def create_app(config: GatewayConfig | None = None, backend: ModelBackend | None
             namespace=cfg.semantic_namespace,
         )
         app.state.semantic.load()
-        _load_vcache_thresholds(cfg, app.state.semantic)
+        if cfg.cache_enabled:
+            _load_vcache_thresholds(cfg, app.state.semantic)
+        else:
+            print("[gateway] caches disabled by config — every request goes to router/backend")
         app.state.embedder = embedder
         app.state.router_gate, app.state.verifier_gate = _build_gates(cfg, embedder)
         app.state.backend = backend or _make_backend(cfg)
@@ -171,28 +174,29 @@ def create_app(config: GatewayConfig | None = None, backend: ModelBackend | None
         )
         state = request.app.state
         text = prompt_text(req.messages)
-        trace.sim_threshold = state.semantic.threshold
-
-        # [1] Exact cache — O(1)
         key = exact_key(req.model, [m.model_dump(include={"role", "content"}) for m in req.messages], req.sampling_params())
-        payload = await state.exact.get(key)
-        if payload is not None:
-            trace.route, trace.cache_layer = ROUTE_EXACT, "exact"
-            return _serve_payload(payload, req, trace, state.telemetry, response)
+        if cfg.cache_enabled:
+            trace.sim_threshold = state.semantic.threshold
 
-        # [2] Semantic cache — embed + top-1 cosine ≥ the entry's admission
-        # bound (calibrated per-entry when vCache thresholds are loaded).
-        probe = await state.semantic.lookup(text)
-        trace.sim_score = probe.sim
-        trace.sem_entry_id = probe.entry_id
-        trace.sem_threshold_source = probe.threshold_source
-        if probe.threshold is not None:
-            trace.sim_threshold = probe.threshold
-        if cfg.semcache_shadow and probe.entry_id is not None:
-            trace.sem_shadow_correct = await _shadow_correct(state, probe, req)
-        if probe.payload is not None:
-            trace.route, trace.cache_layer = ROUTE_SEMANTIC, "semantic"
-            return _serve_payload(probe.payload, req, trace, state.telemetry, response)
+            # [1] Exact cache — O(1)
+            payload = await state.exact.get(key)
+            if payload is not None:
+                trace.route, trace.cache_layer = ROUTE_EXACT, "exact"
+                return _serve_payload(payload, req, trace, state.telemetry, response)
+
+            # [2] Semantic cache — embed + top-1 cosine ≥ the entry's admission
+            # bound (calibrated per-entry when vCache thresholds are loaded).
+            probe = await state.semantic.lookup(text)
+            trace.sim_score = probe.sim
+            trace.sem_entry_id = probe.entry_id
+            trace.sem_threshold_source = probe.threshold_source
+            if probe.threshold is not None:
+                trace.sim_threshold = probe.threshold
+            if cfg.semcache_shadow and probe.entry_id is not None:
+                trace.sem_shadow_correct = await _shadow_correct(state, probe, req)
+            if probe.payload is not None:
+                trace.route, trace.cache_layer = ROUTE_SEMANTIC, "semantic"
+                return _serve_payload(probe.payload, req, trace, state.telemetry, response)
 
         # [3] Predictive router — pick the tier before any generation (spec §2.1)
         gate: RouterGate | None = state.router_gate
@@ -243,7 +247,7 @@ def create_app(config: GatewayConfig | None = None, backend: ModelBackend | None
             "tokens_estimated": result.tokens_estimated,
         }
         # Don't poison the caches with replay stubs for prompts RouterBench lacks.
-        if result.replay_hit is not False:
+        if cfg.cache_enabled and result.replay_hit is not False:
             await state.exact.put(key, payload)
             await state.semantic.add(text, payload)
 

@@ -31,6 +31,10 @@ class GatewayConfig:
     default_model_hint: str = "gpt-4"
     exact_namespace: str = "exact"
     semantic_namespace: str = "sem"
+    # Phase 4: master cache switch for the ablation matrix. Off ⇒ both cache
+    # ramps ([1] exact, [2] semantic) are skipped entirely — no lookups and no
+    # writes — so a drive measures router/cascade behavior in isolation.
+    cache_enabled: bool = True
     # Phase 2: predictive router + cascade verifier (spec §2.1 / §2.2).
     # Router disabled (flag off or artifacts missing) ⇒ exact Phase 1 behavior —
     # this is the router-on/off ablation switch.

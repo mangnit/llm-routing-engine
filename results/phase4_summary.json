@@ -1,0 +1,173 @@
+{
+  "latency_sim": {
+    "weak": {
+      "ttft_ms": 150.0,
+      "tok_per_s": 80.0
+    },
+    "strong": {
+      "ttft_ms": 600.0,
+      "tok_per_s": 30.0
+    }
+  },
+  "stream": {
+    "n": 7298,
+    "dup_rate": 0.3,
+    "seed": 42,
+    "test_prompts": 7298
+  },
+  "operating_point": {
+    "alpha": 0.640945,
+    "tau": 0.426704,
+    "delta": 0.05
+  },
+  "checks": {
+    "router_only_matches_offline": true,
+    "full_system_zero_cache_errors": true
+  },
+  "matrix": [
+    {
+      "name": "always-weak",
+      "kind": "offline",
+      "n": 7298,
+      "cost_per_query": 4.70440942724034e-05,
+      "mean_quality": 0.31912852836393535,
+      "p50_ms": 162.5,
+      "p95_ms": 2475.0,
+      "p99_ms": 3737.5,
+      "strong_fraction": 0.0,
+      "cache_hit_rate": 0.0,
+      "cache_error_rate": 0.0,
+      "escalation_rate": 0.0,
+      "cost_saved_usd": 0.0,
+      "stub_rows": 0
+    },
+    {
+      "name": "random (p=0.85, traffic-matched)",
+      "kind": "offline",
+      "n": 7298,
+      "cost_per_query": 0.0028685374623184435,
+      "mean_quality": 0.7103590024664291,
+      "p50_ms": 633.3333333333334,
+      "p95_ms": 7766.666666666667,
+      "p99_ms": 11600.99999999999,
+      "strong_fraction": 0.8514661551109893,
+      "cache_hit_rate": 0.0,
+      "cache_error_rate": 0.0,
+      "escalation_rate": 0.0,
+      "cost_saved_usd": 0.0,
+      "stub_rows": 0
+    },
+    {
+      "name": "always-strong",
+      "kind": "offline",
+      "n": 7298,
+      "cost_per_query": 0.0033530186352425323,
+      "mean_quality": 0.780234310770074,
+      "p50_ms": 633.3333333333334,
+      "p95_ms": 8138.333333333321,
+      "p99_ms": 11833.333333333332,
+      "strong_fraction": 1.0,
+      "cache_hit_rate": 0.0,
+      "cache_error_rate": 0.0,
+      "escalation_rate": 0.0,
+      "cost_saved_usd": 0.0,
+      "stub_rows": 0
+    },
+    {
+      "name": "static \u03b8=0.9 cache",
+      "kind": "counterfactual",
+      "n": 7298,
+      "cost_per_query": 0.0008945628939435454,
+      "mean_quality": 0.5887092354069607,
+      "p50_ms": 59.25710400333628,
+      "p95_ms": 818.1351612807096,
+      "p99_ms": 5000.632446643745,
+      "strong_fraction": 1.0,
+      "cache_hit_rate": 0.5237051246916964,
+      "cache_error_rate": 0.5387231815803244,
+      "escalation_rate": 0.0,
+      "cost_saved_usd": 17.894790000000047,
+      "stub_rows": 0
+    },
+    {
+      "name": "cache only",
+      "kind": "driven",
+      "n": 7298,
+      "cost_per_query": 0.002934419018909293,
+      "mean_quality": 0.780234310770074,
+      "p50_ms": 758.684664835649,
+      "p95_ms": 8119.0359575478915,
+      "p99_ms": 11771.526311684522,
+      "strong_fraction": 1.0,
+      "cache_hit_rate": 0.2226637434913675,
+      "cache_error_rate": 0.0,
+      "escalation_rate": 0.0,
+      "cost_saved_usd": 3.0549399999999975,
+      "stub_rows": 0
+    },
+    {
+      "name": "router only",
+      "kind": "driven",
+      "n": 7298,
+      "cost_per_query": 0.0003558337626747056,
+      "mean_quality": 0.4243628391340093,
+      "p50_ms": 269.84532999777,
+      "p95_ms": 2576.0754472008553,
+      "p99_ms": 3807.6687354973683,
+      "strong_fraction": 0.17511647026582625,
+      "cache_hit_rate": 0.0,
+      "cache_error_rate": 0.0,
+      "escalation_rate": 0.0,
+      "cost_saved_usd": 0.0,
+      "stub_rows": 0
+    },
+    {
+      "name": "router + cascade",
+      "kind": "driven",
+      "n": 7298,
+      "cost_per_query": 0.002691570950945468,
+      "mean_quality": 0.7412715812551384,
+      "p50_ms": 870.3515328340776,
+      "p95_ms": 9909.913483952405,
+      "p99_ms": 15004.818075449795,
+      "strong_fraction": 0.8511921074266923,
+      "cache_hit_rate": 0.0,
+      "cache_error_rate": 0.0,
+      "escalation_rate": 0.6760756371608659,
+      "cost_saved_usd": 0.0,
+      "stub_rows": 0
+    },
+    {
+      "name": "full system",
+      "kind": "driven",
+      "n": 7298,
+      "cost_per_query": 0.00235203170731708,
+      "mean_quality": 0.7412715812551384,
+      "p50_ms": 1028.3017048384258,
+      "p95_ms": 10094.090192872198,
+      "p99_ms": 15096.5285926917,
+      "strong_fraction": 0.8478759034020801,
+      "cache_hit_rate": 0.2226637434913675,
+      "cache_error_rate": 0.0,
+      "escalation_rate": 0.5220608385859139,
+      "cost_saved_usd": 2.4713966000000016,
+      "stub_rows": 0
+    },
+    {
+      "name": "oracle (pair)",
+      "kind": "offline",
+      "n": 7298,
+      "cost_per_query": 0.002003751603178953,
+      "mean_quality": 0.8084749246368869,
+      "p50_ms": 633.3333333333334,
+      "p95_ms": 7300.0,
+      "p99_ms": 10872.666666666617,
+      "strong_fraction": 0.5707043025486435,
+      "cache_hit_rate": 0.0,
+      "cache_error_rate": 0.0,
+      "escalation_rate": 0.0,
+      "cost_saved_usd": 0.0,
+      "stub_rows": 0
+    }
+  ]
+}

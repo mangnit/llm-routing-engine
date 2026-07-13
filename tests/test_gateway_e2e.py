@@ -111,3 +111,49 @@ def test_stats_and_telemetry(client):
 def test_healthz(client):
     r = client.get("/healthz")
     assert r.status_code == 200 and r.json()["status"] == "ok"
+
+
+@pytest.fixture
+def cacheless_client(tmp_path):
+    import redis
+
+    redis.Redis.from_url(TEST_REDIS_URL).flushdb()
+    cfg = GatewayConfig(
+        redis_url=TEST_REDIS_URL,
+        semantic_index_path="",
+        telemetry_path=str(tmp_path / "telemetry.jsonl"),
+        router_enabled=False,
+        vcache_enabled=False,
+        cache_enabled=False,  # Phase 4 ablation: no cache ramps at all
+    )
+    from gateway.app import create_app
+
+    app = create_app(cfg, backend=EchoBackend(cost_usd=0.001))
+    with TestClient(app) as c:
+        c.telemetry_path = tmp_path / "telemetry.jsonl"
+        yield c
+
+
+def test_cache_disabled_bypasses_both_layers(cacheless_client):
+    import redis
+
+    # The exact repeat + near-duplicate that hit exact/semantic in the default
+    # config must all reach the backend when caches are off.
+    for content in (PROMPT, PROMPT, NEAR_DUPLICATE):
+        r = cacheless_client.post("/v1/chat/completions", json=request_body(content))
+        assert r.status_code == 200
+        assert r.headers["x-gateway-route"].startswith("model:")
+        assert "x-gateway-sim" not in r.headers  # semantic layer never probed
+
+    stats = cacheless_client.get("/stats").json()
+    assert stats["requests"] == 3
+    assert "exact_cache" not in stats["route_counts"]
+    assert "semantic_cache" not in stats["route_counts"]
+    assert stats["totals"]["cost_usd"] == pytest.approx(0.003)  # every call paid
+    assert stats["totals"]["cost_saved_usd"] == 0.0
+    assert stats["semantic_cache_entries"] == 0  # no writes either
+
+    rows = [json.loads(l) for l in cacheless_client.telemetry_path.read_text().splitlines()]
+    assert all(r["cache_layer"] is None and r["sim_score"] is None for r in rows)
+    # No exact:* keys were written for any of the three requests.
+    assert not list(redis.Redis.from_url(TEST_REDIS_URL).scan_iter(match="exact:*"))
