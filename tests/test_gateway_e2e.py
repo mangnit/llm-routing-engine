@@ -33,6 +33,7 @@ def client(tmp_path):
         semantic_index_path="",  # no persistence in tests
         telemetry_path=str(tmp_path / "telemetry.jsonl"),
         router_enabled=False,  # these tests pin Phase 1 cache behavior (ablation flag)
+        vcache_enabled=False,  # ditto: static θ even once artifacts/cache_thresholds.json exists
     )
     from gateway.app import create_app
 

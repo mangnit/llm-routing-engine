@@ -19,7 +19,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
 from .backends import ModelBackend, ReplayBackend
-from .cache import Embedder, ExactCache, SemanticCache
+from .cache import Embedder, ExactCache, SemanticCache, SemanticLookup, load_thresholds
 from .cache.exact import exact_key
 from .config import GatewayConfig
 from .router import TIER_WEAK, RouterGate
@@ -74,6 +74,54 @@ def _build_gates(cfg: GatewayConfig, embedder: Embedder) -> tuple[RouterGate | N
     return router, verifier
 
 
+def _load_vcache_thresholds(cfg: GatewayConfig, semantic: SemanticCache) -> None:
+    """Phase 3: install calibrated per-entry admission bounds; degrade gracefully.
+
+    Flag off or artifact missing ⇒ the static global θ — this is the
+    static-vs-adaptive ablation switch, mirroring the router's degrade pattern.
+    """
+    if not cfg.vcache_enabled:
+        print(f"[gateway] vCache disabled by config — static semantic threshold θ={cfg.semantic_threshold}")
+        return
+    path = Path(cfg.vcache_thresholds_path) if cfg.vcache_thresholds_path else None
+    if path is None or not path.exists():
+        print(f"[gateway] WARNING: no vCache thresholds at {path} — run scripts/calibrate_vcache.py; "
+              "using the static semantic threshold")
+        return
+    per_entry, fallback, meta = load_thresholds(path)
+    semantic.set_thresholds(per_entry, fallback)
+    delta = meta.get("delta")
+    if delta is not None and abs(delta - cfg.vcache_delta) > 1e-9:
+        print(f"[gateway] WARNING: thresholds artifact calibrated at δ={delta} but "
+              f"GATEWAY_VCACHE_DELTA={cfg.vcache_delta} — serving the artifact's δ")
+    print(f"[gateway] vCache up: {len(per_entry)} per-entry thresholds "
+          f"(δ={delta}, fallback θ_safe={fallback}) from {path}")
+
+
+def _normalize_answer(text: str) -> str:
+    """Response-equivalence normalization: collapse whitespace + casefold."""
+    return " ".join(text.split()).casefold()
+
+
+async def _shadow_correct(state, probe: SemanticLookup, req: ChatCompletionRequest) -> bool | None:
+    """Would serving the nearest cached neighbor match a fresh model call?
+
+    Calibration-only labeling (GATEWAY_SEMCACHE_SHADOW): ground truth is what
+    the backend says for *this* query under the model that produced the cached
+    answer — with the replay backend a local lookup, no cost, no cache writes.
+    None when no label is possible (dangling payload or replay-miss stub).
+    """
+    payload = probe.payload
+    if payload is None and probe.entry_id is not None:
+        payload = await state.semantic.get_payload(probe.entry_id)
+    if payload is None:
+        return None
+    truth = await state.backend.generate(payload["model"], req.messages)
+    if truth.replay_hit is False:  # prompt unknown to RouterBench — no ground truth
+        return None
+    return _normalize_answer(payload["text"]) == _normalize_answer(truth.text)
+
+
 def _make_backend(config: GatewayConfig) -> ModelBackend:
     if config.backend == "replay":
         return ReplayBackend(Path(config.data_dir), default_hint=config.default_model_hint)
@@ -104,6 +152,7 @@ def create_app(config: GatewayConfig | None = None, backend: ModelBackend | None
             namespace=cfg.semantic_namespace,
         )
         app.state.semantic.load()
+        _load_vcache_thresholds(cfg, app.state.semantic)
         app.state.embedder = embedder
         app.state.router_gate, app.state.verifier_gate = _build_gates(cfg, embedder)
         app.state.backend = backend or _make_backend(cfg)
@@ -131,9 +180,16 @@ def create_app(config: GatewayConfig | None = None, backend: ModelBackend | None
             trace.route, trace.cache_layer = ROUTE_EXACT, "exact"
             return _serve_payload(payload, req, trace, state.telemetry, response)
 
-        # [2] Semantic cache — embed + top-1 cosine ≥ θ
+        # [2] Semantic cache — embed + top-1 cosine ≥ the entry's admission
+        # bound (calibrated per-entry when vCache thresholds are loaded).
         probe = await state.semantic.lookup(text)
         trace.sim_score = probe.sim
+        trace.sem_entry_id = probe.entry_id
+        trace.sem_threshold_source = probe.threshold_source
+        if probe.threshold is not None:
+            trace.sim_threshold = probe.threshold
+        if cfg.semcache_shadow and probe.entry_id is not None:
+            trace.sem_shadow_correct = await _shadow_correct(state, probe, req)
         if probe.payload is not None:
             trace.route, trace.cache_layer = ROUTE_SEMANTIC, "semantic"
             return _serve_payload(probe.payload, req, trace, state.telemetry, response)
@@ -238,6 +294,8 @@ def _route_headers(trace: RequestTrace) -> dict[str, str]:
     headers = {"x-gateway-route": trace.route}
     if trace.sim_score is not None:
         headers["x-gateway-sim"] = f"{trace.sim_score:.4f}"
+        if trace.sim_threshold is not None:
+            headers["x-gateway-sim-threshold"] = f"{trace.sim_threshold:.4f}"
     if trace.router_prob is not None:
         headers["x-gateway-router-prob"] = f"{trace.router_prob:.4f}"
     if trace.verifier_score is not None:

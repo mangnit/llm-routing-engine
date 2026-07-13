@@ -63,6 +63,11 @@ class RequestTrace:
     verifier_tau: float | None = None
     escalated: bool = False  # weak answer rejected by g → strong served
     cost_wasted_usd: float = 0.0  # the discarded weak call's cost (⊂ cost_usd)
+    # Phase 3: adaptive semantic cache. sim_threshold above is the *applied*
+    # per-entry bound once vCache thresholds are loaded (static θ otherwise).
+    sem_entry_id: str | None = None  # top-1 neighbor in the semantic index (hit or miss)
+    sem_threshold_source: str | None = None  # "static" | "entry" | "fallback"
+    sem_shadow_correct: bool | None = None  # shadow mode: would the neighbor's answer match a fresh call?
     _t0: float = field(default=0.0, repr=False)
 
     @classmethod

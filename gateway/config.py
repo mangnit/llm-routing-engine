@@ -43,6 +43,19 @@ class GatewayConfig:
     # "" ⇒ use the pair names recorded in the router artifact config.
     weak_model: str = ""
     strong_model: str = ""
+    # Phase 3: vCache-style adaptive semantic cache (spec §2.3 upgrade).
+    # Disabled (flag off or artifact missing) ⇒ exact Phase 1 static-θ behavior —
+    # this is the static-vs-adaptive ablation switch.
+    vcache_enabled: bool = True
+    # Error bound δ: max acceptable P(incorrect hit). Calibration-time parameter;
+    # the gateway records it and warns if the loaded artifact was built at a
+    # different δ.
+    vcache_delta: float = 0.05
+    vcache_thresholds_path: str = "artifacts/cache_thresholds.json"
+    # Shadow labeling for offline calibration (meaningful with the replay
+    # backend): on every request, log whether serving the nearest cached
+    # neighbor would have matched a fresh model call. Never on in production.
+    semcache_shadow: bool = False
 
     @classmethod
     def from_env(cls) -> GatewayConfig:
