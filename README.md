@@ -220,6 +220,10 @@ Every layer is a config switch — the ablations are reproducible by flag: `GATE
 
 FastAPI (async, OpenAI-compatible) · Redis (exact cache + payloads) · FAISS `IndexFlatIP` (exact cosine) · sentence-transformers MiniLM (embeddings) · PyTorch (training only — serving is pure numpy) · pandas/numpy/matplotlib · pytest.
 
+## License
+
+[MIT](LICENSE)
+
 ## References
 
 - **FrugalGPT** — Chen, Zaharia, Zou. [arXiv:2305.05176](https://arxiv.org/abs/2305.05176). Cascade + post-query quality scoring.
